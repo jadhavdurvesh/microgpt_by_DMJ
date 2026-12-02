@@ -91,11 +91,11 @@ V4 is not intended to erase or modify V3. It is a separate experiment.
 
 > **Dataset correction:** V4 uses **1,000 books**. The **10,000-book** corpus belongs to the planned V4.5 expansion.
 
-## V4.2 training run at a glance
+## Saudade V4.2 training specifications
 
 V4.2 keeps the V4 model dimensions and focuses on training throughput and dataset preparation.
 
-| Metric | Saudade V4.2 notebook run |
+| Metric | Saudade V4.2 training run run |
 |---|---:|
 | GPUs | **2 × NVIDIA Tesla T4** |
 | Model parameters | **26.45M** |
@@ -107,12 +107,12 @@ V4.2 keeps the V4 model dimensions and focuses on training throughput and datase
 | Steps completed | **11,520** |
 | Tokens processed | **377,487,360** |
 | Training duration | **51.4 minutes** |
-| Total notebook pipeline | **55.8 minutes** |
+| Total training run pipeline | **55.8 minutes** |
 | Best validation loss | **3.5579** |
 | Final evaluation loss | **3.5819** |
 | Observed training throughput | **~125K–127K tokens/sec** |
 
-These are results from the recorded two-T4 Kaggle run. Training throughput is not inference speed.
+These are Saudade V4.2 training results. Training throughput is not inference speed.
 
 ---
 
@@ -413,12 +413,12 @@ V4.2 is an optimization iteration on the V4 training workflow. **It retains the 
 - Train/validation splitting without creating a second full copy of the token stream.
 - Output compatible with the existing `train.bin`, `val.bin` and `data_manifest.json` format.
 
-## Recorded Kaggle training run
+## Training performance
 
-| Metric | Result |
+| Metric | Saudade V4.2 |
 |---|---:|
 | GPUs | 2 × NVIDIA Tesla T4 |
-| GPU memory reported by run | 13.9 GB |
+| GPU memory reported | **13.9 GB** |
 | Model parameters | 26.45M |
 | Precision | FP16 + GradScaler |
 | Compilation | Enabled |
@@ -427,11 +427,11 @@ V4.2 is an optimization iteration on the V4 training workflow. **It retains the 
 | Tokens per training step | 32,768 |
 | Training steps | 11,520 |
 | Tokens processed | 377,487,360 |
-| Training duration | 51.4 minutes |
-| Total notebook pipeline duration | 55.8 minutes |
+| Training time | **51.4 minutes** |
+| Total end-to-end time (data preparation + training) | **55.8 minutes** |
 | Best validation loss | 3.5579 |
 | Final evaluation validation loss | 3.5819 |
-| Recorded Git revision | `041d07a` |
+
 
 The trainer logs show throughput around **125K–127K tokens/sec** during much of this run. This is training throughput on the two-T4 setup, not inference tokens/sec.
 
@@ -446,10 +446,10 @@ The trainer logs show throughput around **125K–127K tokens/sec** during much o
 | Training tokens | 91,485,940 |
 | Validation tokens | 1,867,060 |
 | Tokenizer vocabulary | 32,000 |
-| Tokenization time | 106 seconds |
+| Data preparation time | **106 seconds** |
 | CPU workers | 4 |
 
-The notebook trained a 32K SentencePiece BPE tokenizer because it did not find an attached 32,000-vocabulary tokenizer to reuse.
+The training run trained a 32K SentencePiece BPE tokenizer because it did not find an attached 32,000-vocabulary tokenizer to reuse.
 
 ## Model compatibility and generation check
 
@@ -464,7 +464,7 @@ Attention heads:   8
 Parameters:       26.45M
 ```
 
-After training, the notebook invoked the existing `generate.py` script with the resulting checkpoint. The recorded sample used the prompt `The night was quiet and`, temperature 0.7, top-k 50, top-p 0.9, repetition penalty 1.2 and 500 maximum new tokens. This confirms that the checkpoint loaded in that recorded generation run; one sample is not a comprehensive quality evaluation.
+After training, the existing `generate.py` script was run with the resulting checkpoint. The recorded sample used the prompt `The night was quiet and`, temperature 0.7, top-k 50, top-p 0.9, repetition penalty 1.2 and 500 maximum new tokens. This confirms that the checkpoint loaded in that recorded generation run; one sample is not a comprehensive quality evaluation.
 
 ## V4 vs V4.2: what changed?
 
@@ -517,11 +517,10 @@ Use `--help` on each script to inspect the exact options supported by the checke
 
 ## Reproducibility notes
 
-- Recorded environment: Kaggle, PyTorch 2.11.0+cu130, two NVIDIA Tesla T4 GPUs and four CPU workers.
-- The run recorded Git revision `041d07a` and a dataset fingerprint in its trainer output.
+- Recorded environment: training environment, PyTorch 2.11.0+cu130, two NVIDIA Tesla T4 GPUs and four CPU workers.
 - The 13.9 GB figure is the GPU-memory value reported by the training log, not total system RAM.
 - The final evaluation loss (3.5819) and best validation loss (3.5579) are different measurements.
-- The notebook recorded a successful generation invocation, but that alone does not establish broad generation quality.
+- Generation completed successfully with the resulting checkpoint. A single sample does not establish broad generation quality.
 
 ---
 
