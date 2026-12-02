@@ -1156,3 +1156,179 @@ The project name reflects the idea behind the experiment: building a small model
 **V3 → V4 → V4.5**
 
 </div>
+
+
+---
+
+# Saudade V4.2 — Optimized Training Pipeline
+
+> **V4.2 is a training-pipeline optimization experiment built around the existing Saudade V4 model architecture.** It adds a faster multi-GPU trainer and parallel dataset preparation while retaining compatibility with the existing model, configuration, checkpoint format, generation and evaluation workflow.
+
+## Overview
+
+Saudade V4.2 focuses on improving training throughput and making better use of available GPU resources. The experiment was run on Kaggle using two NVIDIA Tesla T4 GPUs.
+
+The V4.2 notebook introduces two companion scripts:
+
+- `train_fast.py` — an optimized, time-budget-aware training script.
+- `prepare_data_fast.py` — a parallel, streaming tokenizer and dataset-preparation script.
+
+These are intended as companions to the existing `train.py` and `prepare_data.py`, not as a replacement for the original V4 implementation.
+
+## What changed
+
+### Fast training
+
+The optimized trainer includes:
+
+- **DistributedDataParallel (DDP)** through `torchrun` for multi-GPU training.
+- **Automatic precision selection:** FP16 with GradScaler on Tesla T4-class GPUs; BF16 on supported newer hardware.
+- **`torch.compile`** with a safe fallback to eager execution if compilation is unavailable or fails.
+- **Fused AdamW** when supported.
+- **Asynchronous batch prefetching** with pinned memory.
+- **Automatic micro-batch selection** based on available GPU memory.
+- **Time-budget-aware learning-rate scheduling**, so the cosine schedule follows the allocated wall-clock training window.
+- **Reduced synchronization overhead**, including avoiding unnecessary per-micro-step GPU-to-CPU scalar reads.
+- **MFU, tokens/sec and GPU-memory logging**.
+- **Rotating last/best checkpoints** to reduce disk use, plus automatic resume support.
+- A benchmark mode that measures speed without writing training checkpoints.
+
+### Parallel dataset preparation
+
+`prepare_data_fast.py` adds:
+
+- Multiprocessing tokenization across CPU workers.
+- Multiple input files and glob patterns.
+- Chunked streaming rather than loading the complete corpus into memory.
+- Chunk boundaries aligned to line boundaries.
+- A train/validation split that avoids making a second full copy of the token stream.
+- Output compatibility with the existing `train.bin`, `val.bin` and `data_manifest.json` format.
+
+## Recorded training run
+
+The following results are from the V4.2 Kaggle notebook execution:
+
+| Metric | Recorded result |
+|---|---:|
+| GPUs | 2 × NVIDIA Tesla T4 |
+| GPU memory reported | 13.9 GB |
+| Model parameters | 26.45M |
+| Precision | FP16 + GradScaler |
+| Compilation | Enabled |
+| Micro-batch per GPU | 32 |
+| Gradient accumulation | 1 |
+| Tokens per training step | 32,768 |
+| Training steps completed | 11,520 |
+| Tokens processed | 377,487,360 |
+| Training duration | 51.4 minutes |
+| Total notebook pipeline duration | 55.8 minutes |
+| Best validation loss | 3.5579 |
+| Final evaluation validation loss | 3.5819 |
+| Git revision recorded by run | `041d07a` |
+
+The trainer's step logs show steady-state throughput around **125K–127K tokens/sec** during much of the run. This is the observed training throughput on the two-T4 setup, not an inference-speed measurement.
+
+### Dataset preparation results
+
+| Metric | Recorded result |
+|---|---:|
+| Input files | 1 |
+| Input size | 388.1 MB |
+| Characters processed | 403,298,821 |
+| Tokens produced | 93,353,000 |
+| Training tokens | 91,485,940 |
+| Validation tokens | 1,867,060 |
+| Tokenizer vocabulary | 32,000 |
+| Tokenization time | 106 seconds |
+| CPU workers | 4 |
+
+The notebook trained a 32K SentencePiece BPE tokenizer because it did not find an attached 32,000-vocabulary tokenizer to reuse.
+
+### Model and generation compatibility
+
+The recorded run used the V4 model dimensions:
+
+| Configuration | Value |
+|---|---:|
+| Vocabulary | 32,000 |
+| Context length | 512 |
+| Embedding size | 384 |
+| Transformer layers | 8 |
+| Attention heads | 8 |
+| Parameters | 26.45M |
+
+The notebook then ran the existing `generate.py` script with the produced checkpoint. The recorded sample used:
+
+- Prompt: `The night was quiet and`
+- Temperature: 0.7
+- Top-k: 50
+- Top-p: 0.9
+- Repetition penalty: 1.2
+- Maximum new tokens: 500
+
+This confirms that the notebook's resulting checkpoint was loadable by the existing generation script in that run.
+
+## V4 baseline comparison
+
+V4.2 retains the V4 architecture and focuses on the training pipeline. The recorded validation result should be compared carefully with the previously documented V4 result:
+
+| Metric | Previous V4 record | V4.2 notebook run |
+|---|---:|---:|
+| Parameters | ~26.5M | 26.45M |
+| Vocabulary | 32,000 | 32,000 |
+| Context | 512 | 512 |
+| Layers / heads | 8 / 8 | 8 / 8 |
+| Best validation loss | 3.4639 | 3.5579 |
+| Tokens seen | 983,040,000 | 377,487,360 |
+
+The V4.2 run's best validation loss is higher than the previously documented V4 result. The runs also differ in training-token exposure and recorded training setup, so this is not a controlled quality comparison.
+
+**Interpretation:** V4.2 demonstrates a faster, multi-GPU training workflow and a shorter end-to-end notebook run. The available results do not demonstrate a validation-loss improvement over the previous V4 baseline. Training throughput should also not be confused with inference tokens/sec.
+
+## Running the optimized scripts
+
+The notebook clones this repository and writes the two companion scripts beside the existing project files.
+
+Prepare the dataset:
+
+```bash
+python prepare_data_fast.py \
+  --data "/path/to/data_part_*.txt" \
+  --tokenizer tokenizer.model \
+  --workers 4
+```
+
+Run on two GPUs with a 50-minute training budget:
+
+```bash
+torchrun --standalone --nproc_per_node=2 \
+  train_fast.py --time-budget-min 50 --batch-size auto
+```
+
+Run on one GPU:
+
+```bash
+python train_fast.py --time-budget-min 50 --batch-size auto
+```
+
+Run a speed benchmark without writing training files:
+
+```bash
+torchrun --standalone --nproc_per_node=2 \
+  train_fast.py --benchmark --batch-size auto
+```
+
+The exact available command-line options are defined by the scripts themselves; use `--help` to inspect them.
+
+## Reproducibility and notes
+
+- The recorded experiment used Kaggle, PyTorch 2.11.0+cu130, two Tesla T4 GPUs and four CPU workers.
+- The run recorded Git revision `041d07a` and a dataset fingerprint in its trainer output.
+- The notebook's overall time was 55.8 minutes, including preparation and training.
+- The 13.9 GB figure is the GPU-memory value reported by the training log; it is not a measurement of total system RAM.
+- The notebook output includes a final evaluation loss of 3.5819 and a best validation loss of 3.5579. These are different measurements and should not be interchanged.
+- The notebook records a successful generation invocation, but one generated sample is not a comprehensive quality evaluation.
+
+## Position in the Saudade roadmap
+
+V4.2 is an optimization iteration on V4's training workflow. It does not replace the documented V4 baseline or change the planned V4.5 roadmap. Keep the original V4 results as the historical baseline and use controlled, repeatable evaluations when comparing future model-quality changes.
